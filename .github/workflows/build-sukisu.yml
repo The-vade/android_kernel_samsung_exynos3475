@@ -36,6 +36,7 @@ jobs:
 
       - name: Compile Kernel (zImage)
         run: |
+          mkdir -p out
           export ARCH=arm
           export SUBARCH=arm
           export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
