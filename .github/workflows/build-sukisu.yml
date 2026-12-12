@@ -16,7 +16,7 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev unzip wget zip python2
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev unzip wget zip python2 python3
 
       - name: Download GCC 4.9 ARM Toolchain
         run: |
@@ -26,18 +26,98 @@ jobs:
           git clone --depth=1 "${GH_HOST}/${TC_USER}/${TC_REPO}.git" toolchain
           ln -sf arm-linux-androideabi-ld.bfd toolchain/bin/arm-linux-androideabi-ld
 
-      - name: Patch 3.10 Compatibility & Integrate SukiSU-Nova
+      - name: Integrate SukiSU-Nova & Auto-Patch 3.10
         run: |
           sed -i 's/offsetof(struct cfs_rq, rq)/0/g' kernel/sched/core.c
-          KSU_HOST="https://shirkneko.top"
+
+          KSU_PROTO="https://"
+          KSU_HOST="git.zako.shirkneko.top:20004"
           KSU_PATH="shirkneko/SukiSU/raw/branch/main/kernel/setup.sh"
-          curl -LSs "${KSU_HOST}/${KSU_PATH}" | bash -s builtin
-          echo "CONFIG_KSU=y" >> arch/arm/configs/exynos3475-j1xlte_defconfig
-          echo "CONFIG_KPROBES=n" >> arch/arm/configs/exynos3475-j1xlte_defconfig
-          echo "CONFIG_KPM=n" >> arch/arm/configs/exynos3475-j1xlte_defconfig
+          curl -LSs "${KSU_PROTO}${KSU_HOST}/${KSU_PATH}" | bash -s builtin
+
+          python3 - << 'EOF'
+          import os, re
+
+          def patch_file(path, old, new):
+              if not os.path.exists(path):
+                  return
+              with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+                  c = f.read()
+              if new.strip() not in c and old in c:
+                  c = c.replace(old, new, 1)
+                  with open(path, 'w', encoding='utf-8') as f:
+                      f.write(c)
+
+          # 1. Backport path_umount in fs/namespace.c
+          ns_path = "fs/namespace.c"
+          if os.path.exists(ns_path):
+              with open(ns_path, "r") as f:
+                  ns = f.read()
+              if "int path_umount(" not in ns:
+                  umount_code = """
+          int path_umount(struct path *path, int flags)
+          {
+              struct mount *mnt = real_mount(path->mnt);
+              int ret;
+              ret = can_umount(path, flags);
+              if (!ret)
+                  ret = do_umount(mnt, flags);
+              dput(path->dentry);
+              mntput_no_expire(mnt);
+              return ret;
+          }
+          """
+                  ns += umount_code
+                  with open(ns_path, "w") as f:
+                      f.write(ns)
+
+          # 2. Manual hooks for 3.10 (no kprobes)
+          patch_file("fs/exec.c",
+              "static int do_execve_common(const char *filename,",
+              "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\nstatic int do_execve_common(const char *filename,")
+
+          patch_file("fs/open.c",
+              "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{",
+              "#ifdef CONFIG_KSU\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif\nSYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif")
+
+          patch_file("fs/read_write.c",
+              "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{",
+              "#ifdef CONFIG_KSU\nextern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n#endif\nssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif")
+
+          patch_file("fs/stat.c",
+              "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,\n\t\tint flag)\n{",
+              "#ifdef CONFIG_KSU\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif\nint vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,\n\t\tint flag)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif")
+
+          patch_file("drivers/input/input.c",
+              "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{",
+              "#ifdef CONFIG_KSU\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif\nvoid input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_input_handle_event(&type, &code, &value);\n#endif")
+
+          # 3. 3.10 header fallbacks inside drivers/kernelsu
+          ksu_dir = "drivers/kernelsu"
+          if os.path.isdir(ksu_dir):
+              for root, _, files in os.walk(ksu_dir):
+                  for fn in files:
+                      if fn.endswith((".c", ".h")):
+                          fp = os.path.join(root, fn)
+                          with open(fp, "r", errors="ignore") as f:
+                              txt = f.read()
+                          orig = txt
+                          txt = txt.replace("strncpy_from_user_nofault", "strncpy_from_unsafe_user")
+                          if txt != orig:
+                              with open(fp, "w") as f:
+                                  f.write(txt)
+          EOF
+
+          DEFCONFIG="arch/arm/configs/exynos3475-j1xlte_defconfig"
+          echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+          echo "CONFIG_KPROBES=n" >> "$DEFCONFIG"
+          echo "CONFIG_KPM=n" >> "$DEFCONFIG"
+          echo "CONFIG_KALLSYMS=y" >> "$DEFCONFIG"
+          echo "CONFIG_KALLSYMS_ALL=y" >> "$DEFCONFIG"
 
       - name: Compile Kernel (zImage)
         run: |
+          set -o pipefail
           mkdir -p out
           export ARCH=arm
           export SUBARCH=arm
@@ -45,12 +125,9 @@ jobs:
           make O=out exynos3475-j1xlte_defconfig
           make O=out -j$(nproc) zImage 2>&1 | tee build.log
 
-      - name: Upload Build Log (on failure)
+      - name: Print Error Tail (on failure)
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
+        run: tail -n 35 build.log
 
       - name: Upload zImage Artifact
         uses: actions/upload-artifact@v4
