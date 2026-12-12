@@ -26,8 +26,9 @@ jobs:
           git clone --depth=1 "${GH_HOST}/${TC_USER}/${TC_REPO}.git" toolchain
           ln -sf arm-linux-androideabi-ld.bfd toolchain/bin/arm-linux-androideabi-ld
 
-      - name: Integrate SukiSU-Nova (builtin branch)
+      - name: Patch 3.10 Compatibility & Integrate SukiSU-Nova
         run: |
+          sed -i 's/offsetof(struct cfs_rq, rq)/0/g' kernel/sched/core.c
           KSU_HOST="https://shirkneko.top"
           KSU_PATH="shirkneko/SukiSU/raw/branch/main/kernel/setup.sh"
           curl -LSs "${KSU_HOST}/${KSU_PATH}" | bash -s builtin
