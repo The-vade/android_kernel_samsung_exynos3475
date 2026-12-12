@@ -24,6 +24,7 @@ jobs:
           TC_USER="KudProject"
           TC_REPO="arm-linux-androideabi-4.9"
           git clone --depth=1 "${GH_HOST}/${TC_USER}/${TC_REPO}.git" toolchain
+          ln -sf arm-linux-androideabi-ld.bfd toolchain/bin/arm-linux-androideabi-ld
 
       - name: Integrate SukiSU-Nova (builtin branch)
         run: |
@@ -41,7 +42,7 @@ jobs:
           export SUBARCH=arm
           export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
           make O=out exynos3475-j1xlte_defconfig
-          make O=out -j1 zImage 2>&1 | tee build.log
+          make O=out -j$(nproc) zImage 2>&1 | tee build.log
 
       - name: Upload Build Log (on failure)
         if: failure()
