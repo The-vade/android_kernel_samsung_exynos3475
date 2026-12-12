@@ -1,0 +1,49 @@
+name: Build SukiSU-Nova Kernel (j1xlte)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev unzip wget zip python2
+
+      - name: Download GCC 4.9 ARM Toolchain
+        run: |
+          GH_HOST="https://github.com"
+          TC_USER="KudProject"
+          TC_REPO="arm-linux-androideabi-4.9"
+          git clone --depth=1 "${GH_HOST}/${TC_USER}/${TC_REPO}.git" toolchain
+
+      - name: Integrate SukiSU-Nova (builtin branch)
+        run: |
+          KSU_HOST="https://shirkneko.top"
+          KSU_PATH="shirkneko/SukiSU/raw/branch/main/kernel/setup.sh"
+          curl -LSs "${KSU_HOST}/${KSU_PATH}" | bash -s builtin
+          echo "CONFIG_KSU=y" >> arch/arm/configs/exynos3475-j1xlte_defconfig
+          echo "CONFIG_KPROBES=n" >> arch/arm/configs/exynos3475-j1xlte_defconfig
+          echo "CONFIG_KPM=n" >> arch/arm/configs/exynos3475-j1xlte_defconfig
+
+      - name: Compile Kernel (zImage)
+        run: |
+          export ARCH=arm
+          export SUBARCH=arm
+          export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
+          make O=out exynos3475-j1xlte_defconfig
+          make O=out -j$(nproc) zImage
+
+      - name: Upload zImage Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: j1xlte-sukisu-zImage
+          path: out/arch/arm/boot/zImage
