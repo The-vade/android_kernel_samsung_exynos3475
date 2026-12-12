@@ -11,7 +11,7 @@ jobs:
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
-          depth: 1
+          fetch-depth: 1
 
       - name: Install Build Dependencies
         run: |
@@ -41,7 +41,14 @@ jobs:
           export SUBARCH=arm
           export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
           make O=out exynos3475-j1xlte_defconfig
-          make O=out -j$(nproc) zImage
+          make O=out -j1 zImage 2>&1 | tee build.log
+
+      - name: Upload Build Log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
 
       - name: Upload zImage Artifact
         uses: actions/upload-artifact@v4
