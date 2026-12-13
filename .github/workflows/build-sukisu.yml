@@ -108,7 +108,7 @@ jobs:
                                   f.write(txt)
           EOF
 
-          DEFCONFIG="arch/arm/configs/exynos3475-j1xlte_defconfig"
+          DEFCONFIG="arch/arm/configs/lineage-j1xlte_defconfig"
           echo "CONFIG_KSU=y" >> "$DEFCONFIG"
           echo "CONFIG_KPROBES=n" >> "$DEFCONFIG"
           echo "CONFIG_KPM=n" >> "$DEFCONFIG"
@@ -131,7 +131,7 @@ jobs:
           export ARCH=arm
           export SUBARCH=arm
           export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
-          make O=out exynos3475-j1xlte_defconfig
+          make O=out lineage-j1xlte_defconfig
           make O=out -j$(nproc) zImage 2>&1 | tee build.log
 
       - name: Print Error Tail (on failure)
