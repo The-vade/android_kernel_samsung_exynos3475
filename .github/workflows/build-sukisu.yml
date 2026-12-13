@@ -48,6 +48,18 @@ jobs:
                   with open(path, 'w', encoding='utf-8') as f:
                       f.write(c)
 
+          def patch_required(path, old, new):
+              if not os.path.exists(path):
+                  raise RuntimeError(f"Required compatibility target not found: {path}")
+              with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+                  c = f.read()
+              if new in c:
+                  return
+              if old not in c:
+                  raise RuntimeError(f"Required compatibility pattern not found in {path}")
+              with open(path, 'w', encoding='utf-8') as f:
+                  f.write(c.replace(old, new, 1))
+
           # 1. Backport path_umount in fs/namespace.c
           ns_path = "fs/namespace.c"
           if os.path.exists(ns_path):
@@ -106,6 +118,26 @@ jobs:
                           if txt != orig:
                               with open(fp, "w") as f:
                                   f.write(txt)
+
+          patch_required("drivers/kernelsu/feature/avc_audit_port.h",
+              "__attribute__((used, noinline))",
+              "__attribute__((used, __noinline__))")
+          patch_required("drivers/kernelsu/feature/avc_audit_port.h",
+              "__attribute__((naked, used, noinline))",
+              "__attribute__((naked, used, __noinline__))")
+
+          patch_required("drivers/kernelsu/extension/dynamic_manager.c",
+              "static DEFINE_RWLOCK(dynamic_manager_lock);",
+              "static rwlock_t dynamic_manager_lock;\n\n"
+              "void ksu_dynamic_manager_lock_init(void)\n"
+              "{\n"
+              "\trwlock_init(&dynamic_manager_lock);\n"
+              "}")
+          patch_required("drivers/kernelsu/core/init.c",
+              "int __init kernelsu_init(void)\n{",
+              "extern void ksu_dynamic_manager_lock_init(void);\n\n"
+              "int __init kernelsu_init(void)\n{\n"
+              "\tksu_dynamic_manager_lock_init();")
           EOF
 
           DEFCONFIG="arch/arm/configs/lineage-j1xlte_defconfig"
