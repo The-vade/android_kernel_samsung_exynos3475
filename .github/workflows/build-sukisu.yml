@@ -119,6 +119,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p out
+          # proc-v7.S includes <mach/smc.h>; provide the Exynos machine headers
+          # explicitly because this legacy configuration omits that include path.
+          MACH_INCLUDE="$PWD/arch/arm/include/mach"
+          if [ -e "$MACH_INCLUDE" ] && [ ! -L "$MACH_INCLUDE" ]; then
+            echo "Refusing to replace existing non-symlink: $MACH_INCLUDE" >&2
+            exit 1
+          fi
+          ln -sfn "$PWD/arch/arm/mach-exynos/include/mach" "$MACH_INCLUDE"
+          test -f "$MACH_INCLUDE/smc.h"
           export ARCH=arm
           export SUBARCH=arm
           export CROSS_COMPILE=$PWD/toolchain/bin/arm-linux-androideabi-
