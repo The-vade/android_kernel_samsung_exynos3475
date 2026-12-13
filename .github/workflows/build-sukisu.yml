@@ -133,7 +133,17 @@ jobs:
 
           sid_helper_definition = re.compile(
               r"\b(?:static\s+)?(?:inline\s+)?int\s+ksu_selinux_get_sids\s*\([^;]*\)\s*\{")
+          sid_fallback = (
+              "#ifndef KSU_WORKFLOW_SELINUX_SID_FALLBACK\n"
+              "#define KSU_WORKFLOW_SELINUX_SID_FALLBACK\n"
+              "static inline int ksu_selinux_get_sids(void)\n"
+              "{\n"
+              "\treturn -1;\n"
+              "}\n"
+              "#endif\n\n")
           sid_helper_added = False
+          sid_definition_exists = False
+          sid_call_files = []
           for root, _, files in os.walk(ksu_dir):
               for fn in files:
                   if not fn.endswith((".c", ".h")):
@@ -141,45 +151,22 @@ jobs:
                   path = os.path.join(root, fn)
                   with open(path, "r", encoding="utf-8", errors="ignore") as f:
                       source = f.read()
-                  if sid_helper_definition.search(source) or \
-                          "ksu_selinux_get_sids(" not in source:
-                      continue
+                  if sid_helper_definition.search(source):
+                      sid_definition_exists = True
+                  elif "ksu_selinux_get_sids(" in source:
+                      sid_call_files.append((path, source))
 
-                  init_thread = re.compile(
-                      r"((?:static\s+)?int\s+ksu_selinux_hide_init_thread\s*\([^)]*\)\s*\{)")
-                  fallback = (
-                      "static int ksu_selinux_get_sids(void)\n"
-                      "{\n"
-                      "\treturn -1;\n"
-                      "}\n\n"
-                      r"\g<1>")
-                  source, count = init_thread.subn(fallback, source, count=1)
-                  if count != 1:
+          if not sid_definition_exists:
+              for path, source in sid_call_files:
+                  if "KSU_WORKFLOW_SELINUX_SID_FALLBACK" in source:
+                      sid_helper_added = True
                       continue
                   with open(path, "w", encoding="utf-8") as f:
-                      f.write(source)
+                      f.write(sid_fallback + source)
                   sid_helper_added = True
-                  break
-              if sid_helper_added:
-                  break
 
-          if not sid_helper_added:
-              unresolved_sid_call = False
-              for root, _, files in os.walk(ksu_dir):
-                  for fn in files:
-                      if fn.endswith((".c", ".h")):
-                          path = os.path.join(root, fn)
-                          with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                              source = f.read()
-                          if "ksu_selinux_get_sids(" in source and \
-                                  not sid_helper_definition.search(source):
-                              unresolved_sid_call = True
-                              break
-                  if unresolved_sid_call:
-                      break
-              if unresolved_sid_call:
-                  raise RuntimeError(
-                      "Cannot add fail-closed SELinux SID fallback")
+          if sid_call_files and not sid_definition_exists and not sid_helper_added:
+              raise RuntimeError("Cannot add fail-closed SELinux SID fallback")
 
           avc_audit_port = "drivers/kernelsu/feature/avc_audit_port.h"
           if os.path.exists(avc_audit_port):
