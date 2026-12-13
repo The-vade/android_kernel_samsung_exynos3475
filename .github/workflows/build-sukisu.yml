@@ -62,19 +62,6 @@ jobs:
               with open(path, 'w', encoding='utf-8') as f:
                   f.write(c.replace(old, new, 1))
 
-          def patch_required_regex(path, pattern, replacement, marker):
-              if not os.path.exists(path):
-                  raise RuntimeError(f"Required compatibility target not found: {path}")
-              with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-                  c = f.read()
-              if marker in c:
-                  return
-              c, count = re.subn(pattern, replacement, c, count=1)
-              if count != 1:
-                  raise RuntimeError(f"Required compatibility pattern not found in {path}")
-              with open(path, 'w', encoding='utf-8') as f:
-                  f.write(c)
-
           # 1. Backport path_umount in fs/namespace.c
           ns_path = "fs/namespace.c"
           if os.path.exists(ns_path):
@@ -145,16 +132,7 @@ jobs:
 
           patch_required("drivers/kernelsu/extension/dynamic_manager.c",
               "static DEFINE_RWLOCK(dynamic_manager_lock);",
-              "static rwlock_t dynamic_manager_lock;\n\n"
-              "void ksu_dynamic_manager_lock_init(void)\n"
-              "{\n"
-              "\trwlock_init(&dynamic_manager_lock);\n"
-              "}")
-          patch_required_regex("drivers/kernelsu/core/init.c",
-              r"(?:static\s+)?int\s+__init\s+kernelsu_init\s*\([^)]*\)\s*\{",
-              "extern void ksu_dynamic_manager_lock_init(void);\n\n"
-              r"\g<0>" + "\n\tksu_dynamic_manager_lock_init();",
-              "ksu_dynamic_manager_lock_init();")
+              "static rwlock_t dynamic_manager_lock;")
           EOF
 
           DEFCONFIG="arch/arm/configs/lineage-j1xlte_defconfig"
@@ -185,7 +163,12 @@ jobs:
 
       - name: Print Error Tail (on failure)
         if: failure()
-        run: tail -n 35 build.log
+        run: |
+          if [ -f build.log ]; then
+            tail -n 35 build.log
+          else
+            echo "build.log is unavailable; failure occurred before compilation." >&2
+          fi
 
       - name: Upload zImage Artifact
         uses: actions/upload-artifact@v4
