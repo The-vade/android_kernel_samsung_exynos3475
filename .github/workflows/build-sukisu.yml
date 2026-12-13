@@ -33,7 +33,9 @@ jobs:
           KSU_PROTO="https://"
           KSU_HOST="git.zako.shirkneko.top:20004"
           KSU_PATH="shirkneko/SukiSU/raw/branch/main/kernel/setup.sh"
-          curl -LSs "${KSU_PROTO}${KSU_HOST}/${KSU_PATH}" | bash -s builtin
+          KSU_SETUP="$RUNNER_TEMP/sukisu-setup.sh"
+          curl --retry 5 --retry-all-errors --http1.1 -fLSs "${KSU_PROTO}${KSU_HOST}/${KSU_PATH}" -o "$KSU_SETUP"
+          bash "$KSU_SETUP" builtin
 
           python3 - << 'EOF'
           import os, re
@@ -119,12 +121,14 @@ jobs:
                               with open(fp, "w") as f:
                                   f.write(txt)
 
-          patch_required("drivers/kernelsu/feature/avc_audit_port.h",
-              "__attribute__((used, noinline))",
-              "__attribute__((used, __noinline__))")
-          patch_required("drivers/kernelsu/feature/avc_audit_port.h",
-              "__attribute__((naked, used, noinline))",
-              "__attribute__((naked, used, __noinline__))")
+          avc_audit_port = "drivers/kernelsu/feature/avc_audit_port.h"
+          if os.path.exists(avc_audit_port):
+              patch_required(avc_audit_port,
+                  "__attribute__((used, noinline))",
+                  "__attribute__((used, __noinline__))")
+              patch_required(avc_audit_port,
+                  "__attribute__((naked, used, noinline))",
+                  "__attribute__((naked, used, __noinline__))")
 
           patch_required("drivers/kernelsu/extension/dynamic_manager.c",
               "static DEFINE_RWLOCK(dynamic_manager_lock);",
