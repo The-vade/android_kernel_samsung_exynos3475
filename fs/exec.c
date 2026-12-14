@@ -1633,7 +1633,7 @@ out:
  * sys_execve() executes a new program.
  */
 #ifdef CONFIG_KSU
-extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
+extern int ksu_legacy_execve_sucompat(const char **filename_ptr, void *argv, void *envp);
 #endif
 static int do_execve_common(const char *filename,
 				struct user_arg_ptr argv,
@@ -1648,7 +1648,7 @@ static int do_execve_common(const char *filename,
 	bool is_su;
 
 #ifdef CONFIG_KSU
-	ksu_handle_execveat((int *)AT_FDCWD, &filename, &argv, &envp, 0);
+	ksu_legacy_execve_sucompat(&filename, &argv, &envp);
 #endif
 
 	/*

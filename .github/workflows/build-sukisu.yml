@@ -96,13 +96,17 @@ jobs:
                       f.write(ns)
 
           # 2. Manual hooks for 3.10 (no kprobes)
-          patch_file("fs/exec.c",
-              "static int do_execve_common(const char *filename,",
-              "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\nstatic int do_execve_common(const char *filename,")
+          exec_path = "fs/exec.c"
+          with open(exec_path, "r", encoding="utf-8", errors="ignore") as f:
+              exec_source = f.read()
+          if "extern int ksu_legacy_execve_sucompat(" not in exec_source:
+              patch_required(exec_path,
+                  "static int do_execve_common(const char *filename,",
+                  "#ifdef CONFIG_KSU\nextern int ksu_legacy_execve_sucompat(const char **filename_ptr, void *argv, void *envp);\n#endif\nstatic int do_execve_common(const char *filename,")
 
-          patch_file("fs/exec.c",
+          patch_required("fs/exec.c",
               "\tbool is_su;\n\n\t/*",
-              "\tbool is_su;\n\n#ifdef CONFIG_KSU\n\tksu_handle_execveat((int *)AT_FDCWD, &filename, &argv, &envp, 0);\n#endif\n\n\t/*")
+              "\tbool is_su;\n\n#ifdef CONFIG_KSU\n\tksu_legacy_execve_sucompat(&filename, &argv, &envp);\n#endif\n\n\t/*")
 
           open_path = "fs/open.c"
           with open(open_path, "r", encoding="utf-8", errors="ignore") as f:
